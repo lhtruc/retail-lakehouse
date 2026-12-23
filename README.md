@@ -7,7 +7,7 @@ Data Lakehouse cho chuỗi bán lẻ: dự báo lượng khách và xếp ca nh�
 | Lớp | Công cụ | Phiên bản |
 |---|---|---|
 | Ingestion | Kafka (lượt khách) | 3.9.2 |
-| Ingestion | Spark batch (POS, nhân viên, cửa hàng) | 3.5.7, Scala 2.12, Java 17 |
+| Ingestion | Spark batch (các file CSV Favorita) | 3.5.7, Scala 2.12, Java 17 |
 | Storage | HDFS, file Parquet | Hadoop 3.5.0 |
 | Metadata | Delta Lake (transaction log) | 3.3.3 |
 | Metadata | Hive Metastore (tên bảng -> đường dẫn) | 3.1.3 |
@@ -15,7 +15,30 @@ Data Lakehouse cho chuỗi bán lẻ: dự báo lượng khách và xếp ca nh�
 | Quản lý tài nguyên | YARN | Hadoop 3.5.0 |
 | Consumption | Superset, dự báo, xếp ca | 6.0.0 |
 
-Tất cả chạy bằng Docker. Dữ liệu giả lập toàn bộ.
+Tất cả chạy bằng Docker.
+
+## Dữ liệu
+
+Nguồn: [Corporación Favorita Grocery Sales Forecasting](https://www.kaggle.com/c/favorita-grocery-sales-forecasting/data) (Kaggle), chuỗi siêu thị ở Ecuador, 54 cửa hàng. Tải về, giải nén, rồi đặt các file CSV ngay trong `raw-data/`, không có thư mục con. **Đổi tên `train.csv` thành `sales.csv`.**
+
+```text
+raw-data/
+  sales.csv            doanh số từng món, từng cửa hàng, từng ngày (~125 triệu dòng, ~5 GB)
+  transactions.csv     số hóa đơn mỗi ngày của từng cửa hàng
+  stores.csv           thành phố, loại cửa hàng
+  items.csv            nhóm hàng
+  holidays_events.csv  ngày lễ, sự kiện
+  oil.csv              giá dầu
+```
+
+`test.csv` và `sample_submission.csv` chỉ dùng để nộp bài Kaggle, project không cần.
+
+Phần giả lập, vì không có dữ liệu thật công khai:
+
+- Số khách theo giờ: chia số hóa đơn thật trong ngày ra từng giờ.
+- Nhân viên: vai trò, giờ làm tối đa, lương giờ.
+
+Không đưa `raw-data/` lên GitHub.
 
 ## Chạy
 
