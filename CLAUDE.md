@@ -172,6 +172,7 @@ jobs/
 dags/                  thứ tự chạy job cho Airflow, làm sau cùng (Người 1)
 tests/                 chỉ cho logic khó: lịch cửa hàng, tính số người
 notebooks/             khám phá dữ liệu, không chứa code chạy thật
+docs/                  ảnh, tài liệu
 raw-data/              CSV gốc, chỉ nằm trên máy
 ```
 
@@ -215,10 +216,10 @@ Cả ba đều phải chạy và giải thích được toàn bộ luồng.
 - [x] Tải Favorita, kiểm tra chất lượng dữ liệu
 - [x] Chốt bài toán và luồng dữ liệu
 - [ ] Chốt tên bảng, tên cột của bronze, silver, gold
-- [ ] Mount `raw-data/`, đưa CSV lên HDFS
-- [ ] Batch: nạp 1 tháng ra bronze, đo thời gian và dung lượng
-- [ ] Batch: nạp hết đến 31/07/2016 và các bảng danh mục
-- [ ] Chỉnh cấu hình Kafka, tạo hai topic
+- [x] Mount `raw-data/`, chỉnh cấu hình Kafka
+- [x] Batch: `stores`, `items`, `holidays_events`, `oil`, `transactions`
+- [ ] Batch: `sales` đến 31/07/2016, đo thời gian và dung lượng
+- [ ] Tạo hai topic Kafka
 - [ ] Viết `simulator`, job streaming ghi bronze
 - [ ] Gửi 01/08/2016–31/07/2017 qua Kafka
 - [ ] Sinh bảng nhân viên, bảng `hour_share`
@@ -231,7 +232,7 @@ Cả ba đều phải chạy và giải thích được toàn bộ luồng.
 - [ ] Số đo kiến trúc, ba phần demo
 - [ ] Báo cáo `.docx`
 
-Còn thiếu trước khi viết job: Kafka còn để mặc định (topic 1 partition, xóa tin nhắn sau 7 ngày), container `master` chưa mount `raw-data/`, image Spark chưa có `numpy` và `pandas` (`pyspark.ml` cần `numpy`).
+Còn thiếu: image Spark chưa có `numpy` và `pandas` (`pyspark.ml` cần `numpy`), cần cho phần dự báo.
 
 ## 10. Quy ước
 

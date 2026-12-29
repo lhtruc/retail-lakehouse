@@ -51,7 +51,23 @@ Từ 01/08/2016:    simulator → Kafka → Spark Streaming ──────�
 - **Airflow** (gắn sau cùng): tự chạy các job batch đúng thứ tự.
 - **Bảng nhỏ** (cửa hàng, món hàng, ngày lễ, giá dầu, nhân viên) nạp bằng batch.
 
-Thiết kế chi tiết và phân công nằm trong [CLAUDE.md](CLAUDE.md). Các job và `simulator` đang được viết.
+Thiết kế chi tiết và phân công nằm trong [CLAUDE.md](CLAUDE.md).
+
+## Thư mục
+
+Code chia theo chặng dữ liệu. Silver và gold: mỗi bảng một file, tên file là tên bảng.
+
+```text
+docker/       cấu hình các container
+simulator/    giả lập cửa hàng gửi dữ liệu vào Kafka (chưa có)
+jobs/         job Spark: bronze/, silver/, gold/, forecast/, staffing/
+dags/         thứ tự chạy job cho Airflow (chưa có)
+notebooks/    khám phá dữ liệu, không chứa code chạy thật
+docs/         ảnh, tài liệu
+raw-data/     CSV gốc, không đưa lên GitHub
+```
+
+Ai làm phần nào thì tạo thư mục phần đó. Chi tiết từng file ở mục 6 của [CLAUDE.md](CLAUDE.md).
 
 ## Chạy
 
@@ -70,6 +86,45 @@ docker compose exec master spark-submit /opt/jobs/test_stack.py
 ```bash
 docker compose exec trino trino --execute "SELECT count(*) FROM delta.test.luot_khach"
 ```
+
+## Nạp dữ liệu vào bronze
+
+Làm sau khi đã đặt các file CSV vào `raw-data/` theo mục Dữ liệu. Vào container `master`:
+
+```bash
+docker compose exec master bash
+```
+
+Các lệnh dưới đây gõ **trong container**. Đưa CSV lên HDFS (`transactions` chỉ lấy phần trước 01/08/2016, phần sau sẽ đi qua Kafka):
+
+```bash
+cd /opt/raw-data
+hdfs dfs -mkdir -p /landing/favorita
+hdfs dfs -put -f stores.csv items.csv holidays_events.csv oil.csv /landing/favorita/
+awk -F, 'NR==1 || $1 < "2016-08-01"' transactions.csv | hdfs dfs -put -f - /landing/favorita/transactions.csv
+```
+
+Chạy job, `2>/dev/null` để ẩn log của Spark:
+
+```bash
+spark-submit /opt/jobs/bronze/batch.py stores items holidays_events oil transactions 2>/dev/null
+```
+
+Phải ra đúng các số này:
+
+```text
+stores 54
+items 4100
+holidays_events 350
+oil 1218
+transactions 63517
+```
+
+Không hiện số nào thì bỏ `2>/dev/null` rồi chạy lại để xem lỗi. Gõ `exit` để thoát container.
+
+Đọc bảng bằng Spark với tên `bronze.stores`, bằng Trino hoặc Superset với tên `delta.bronze.stores`. Mọi cột đều là chữ, ép kiểu ở silver. Bảng `sales` và nhánh Kafka sẽ bổ sung sau.
+
+## Địa chỉ và lệnh hay dùng
 
 | Trang | Địa chỉ |
 |---|---|
