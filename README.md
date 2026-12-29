@@ -6,8 +6,8 @@ Data Lakehouse cho chuỗi bán lẻ: dự báo lượng khách và xếp ca nh�
 
 | Lớp | Công cụ | Phiên bản |
 |---|---|---|
-| Ingestion | Kafka (`sales`, `transactions`) | 3.9.2 |
-| Ingestion | Spark (đọc Kafka, nạp bảng danh mục) | 3.5.7, Scala 2.12, Java 17 |
+| Ingestion | Kafka (dữ liệu từ 2017) | 3.9.2 |
+| Ingestion | Spark batch (dữ liệu cũ), Spark Streaming (đọc Kafka) | 3.5.7, Scala 2.12, Java 17 |
 | Storage | HDFS, file Parquet | Hadoop 3.5.0 |
 | Metadata | Delta Lake (transaction log) | 3.3.3 |
 | Metadata | Hive Metastore (tên bảng -> đường dẫn) | 3.1.3 |
@@ -41,11 +41,16 @@ Lượng bán và số hóa đơn theo ngày là dữ liệu thật. Phần gi�
 ## Luồng dữ liệu
 
 ```text
-sales.csv, transactions.csv → Kafka → Spark → Bronze → Silver → Gold → Trino → Superset
-                                                                  └→ Dự báo → Số người cần → Xếp ca
+Trước 2017:     CSV → HDFS → Spark batch ───────────────────┐
+                                                            ├→ Bronze → Silver → Gold → Trino → Superset
+Từ 01/01/2017:  simulator → Kafka → Spark Streaming ────────┘                     └→ Dự báo → Số người cần → Xếp ca
 ```
 
-Các bảng nhỏ (cửa hàng, món hàng, ngày lễ, giá dầu, nhân viên) được Spark đọc thẳng từ file. Thiết kế chi tiết và phân công nằm trong [CLAUDE.md](CLAUDE.md).
+- **Batch:** dữ liệu 2013–2016, giống lúc chuyển dữ liệu từ hệ thống cũ sang.
+- **Streaming:** dữ liệu 2017, do `simulator` đóng vai cửa hàng gửi báo cáo cuối ngày vào Kafka.
+- **Bảng nhỏ** (cửa hàng, món hàng, ngày lễ, giá dầu, nhân viên) nạp bằng batch.
+
+Thiết kế chi tiết và phân công nằm trong [CLAUDE.md](CLAUDE.md). Các job và `simulator` đang được viết.
 
 ## Chạy
 

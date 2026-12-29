@@ -28,7 +28,7 @@ Không làm: nhập hàng, tồn kho, doanh thu, lợi nhuận (dữ liệu khô
 
 | Lớp | Công cụ | Việc |
 |---|---|---|
-| Ingestion | Kafka 3.9.2, Spark | Kafka nhận `sales` và `transactions`. Spark đọc từ Kafka ghi vào bronze, và nạp các bảng danh mục nhỏ |
+| Ingestion | Kafka 3.9.2, Spark | Spark nạp dữ liệu cũ và bảng danh mục theo lô. Kafka nhận dữ liệu mới từ 2017, Spark Streaming đọc ra bronze |
 | Storage | HDFS (Hadoop 3.5.0), Parquet | Chia file thành block, lưu trên nhiều node |
 | Metadata | Delta Lake 3.3.3, Hive Metastore 3.1.3 | Delta ghi nhật ký thay đổi của bảng. Metastore nhớ tên bảng nằm ở đường dẫn nào |
 | API | Spark 3.5.7, Trino 484 | Spark xử lý nặng. Trino trả lời SQL nhanh |
@@ -38,15 +38,24 @@ Spark standalone chia CPU và RAM của cụm cho các job: Spark Master nhận 
 
 ## 3. Luồng dữ liệu
 
+Tình huống: chuỗi siêu thị đưa hệ thống vào chạy từ **01/01/2017**. Dữ liệu trước đó được chuyển sang một lần, dữ liệu từ ngày đó chảy về qua Kafka.
+
 ```text
-sales.csv, transactions.csv → Kafka (JSON) ─┐
-                                            ├→ Spark → Bronze → Silver → Gold → Trino → Superset
-Bảng danh mục (CSV nhỏ) → HDFS (landing) ───┘                              └→ Dự báo → Số người cần → Xếp ca
+Trước 2017:     CSV → HDFS (landing) → Spark batch ──────────────┐
+                                                                 ├→ Bronze → Silver → Gold → Trino → Superset
+Từ 01/01/2017:  simulator → Kafka (JSON) → Spark Streaming ──────┘                     └→ Dự báo → Số người cần → Xếp ca
 ```
 
-- Hai topic: `sales` và `transactions`, mỗi dòng CSV là một tin nhắn JSON.
-- Đến 31/07/2017: gửi nhanh hết mức, theo từng tháng. 01–15/08/2017: gửi chậm, giả lập dữ liệu đang về. Chỉ khác tốc độ gửi, job đọc và các bảng phía sau giống hệt nhau.
-- Bảng danh mục (`stores`, `items`, `holidays_events`, `oil`, `employees`) nhỏ và gần như không đổi, nên Spark đọc thẳng từ file.
+| Nhánh | Số dòng `sales` | Ngoài thực tế là |
+|---|---|---|
+| Batch, 2013–2016 | ~101,7 triệu | Chuyển dữ liệu từ hệ thống cũ |
+| Kafka, 01/01–15/08/2017 | ~23,8 triệu | Cửa hàng gửi báo cáo cuối ngày |
+
+- Hai nhánh ghi vào cùng các bảng bronze, không chồng ngày nhau. `sales` và `transactions` đều chia theo mốc này.
+- `simulator` là chương trình Python thường, đóng vai máy ở cửa hàng nên **đứng ngoài cụm**: đọc CSV trong `raw-data/`, đổi mỗi dòng thành một tin JSON, gửi vào topic `sales` hoặc `transactions`, `key` là `store_nbr`. Có tham số tốc độ: nhanh để nạp phần lớn 2017, chậm lúc demo.
+- Mỗi tin là một dòng trong báo cáo cuối ngày của cửa hàng, không phải từng lượt quét mã. Favorita không có giờ bán.
+- Không đưa CSV của 2017 lên HDFS rồi mới gửi vào Kafka, vì như vậy là đi vòng.
+- Bảng danh mục (`stores`, `items`, `holidays_events`, `oil`, `employees`) nhỏ và gần như không đổi, nên nạp bằng batch.
 
 | Mức | Nội dung |
 |---|---|
@@ -170,10 +179,10 @@ raw-data/              CSV gốc, chỉ nằm trên máy
 | | Người 1: Ingestion + Storage | Người 2: Metadata + Xử lý | Người 3: API + Consumption |
 |---|---|---|---|
 | Phụ trách | HDFS, cụm Spark, Kafka, bronze | Delta, Metastore, silver | Trino, Superset, gold |
-| Dữ liệu | Gửi CSV vào Kafka, đọc ra bronze, nạp bảng danh mục | `sales`, `transactions`, `store_calendar`, `quarantine`, sinh bảng nhân viên | Khách và lượng bán theo ngày, khuyến mãi |
+| Dữ liệu | Batch 2013–2016 và bảng danh mục, `simulator`, streaming 2017 ra bronze | `sales`, `transactions`, `store_calendar`, `quarantine`, sinh bảng nhân viên | Khách và lượng bán theo ngày, khuyến mãi |
 | Bài toán | Bảng đặc trưng (`visit_features`), model dự báo | Tính số người cần, xếp ca | Dashboard, hiệu quả khuyến mãi |
 | Số đo | 1, 2, 3 executor | CSV so với Delta, `OPTIMIZE` | Trino so với Spark SQL |
-| Demo | Tắt 1 slave, dữ liệu vẫn đọc được | Xóa nhầm, đọc lại bản cũ | Spark ghi, Trino đọc ngay |
+| Demo | Tắt 1 slave, dữ liệu vẫn đọc được. Tắt job streaming trong lúc cửa hàng vẫn gửi, bật lại không mất dữ liệu | Xóa nhầm, đọc lại bản cũ | Spark ghi, Trino đọc ngay |
 | Báo cáo | Lưu trữ, nạp dữ liệu, dự báo | Delta, xử lý, xếp ca | Truy vấn, dashboard |
 
 Người 1 nạp trước 1 tháng vào bronze để hai người kia có dữ liệu viết code. Trong lúc chờ model, Người 2 viết phần xếp ca với số tạm "giống tuần trước".
@@ -186,16 +195,18 @@ Cả ba đều phải chạy và giải thích được toàn bộ luồng.
 - [x] Tải Favorita, kiểm tra chất lượng dữ liệu
 - [x] Chốt bài toán và luồng dữ liệu
 - [ ] Chốt tên bảng, tên cột của bronze, silver, gold
-- [ ] Chỉnh cấu hình Kafka, mount `raw-data/`, tạo hai topic
-- [ ] Gửi 1 tháng vào Kafka, ghi ra bronze, đo thời gian và dung lượng
-- [ ] Nạp các bảng danh mục
-- [ ] Gửi hết các tháng
+- [ ] Mount `raw-data/`, đưa CSV lên HDFS
+- [ ] Batch: nạp 1 tháng ra bronze, đo thời gian và dung lượng
+- [ ] Batch: nạp hết 2013–2016 và các bảng danh mục
+- [ ] Chỉnh cấu hình Kafka, tạo hai topic
+- [ ] Viết `simulator`, job streaming ghi bronze
+- [ ] Gửi 01/01–31/07/2017 qua Kafka
 - [ ] Sinh bảng nhân viên, bảng `hour_share`
 - [ ] Silver, gold
 - [ ] Dự báo
 - [ ] Tính số người cần, xếp ca
 - [ ] Dashboard
-- [ ] Giả lập dữ liệu đang về 01–15/08/2017
+- [ ] Gửi chậm 01–15/08/2017 lúc demo
 - [ ] Số đo kiến trúc, ba phần demo
 - [ ] Báo cáo `.docx`
 
@@ -203,10 +214,10 @@ Còn thiếu trước khi viết job: Kafka còn để mặc định (topic 1 pa
 
 ## 10. Quy ước
 
-- Mọi job viết bằng PySpark, không dùng Scala. Ưu tiên hàm có sẵn của DataFrame, hạn chế Python UDF vì chậm.
+- Mọi job viết bằng PySpark, không dùng Scala. Riêng `simulator` là Python thường, vì nó đóng vai hệ thống bên ngoài. Ưu tiên hàm có sẵn của DataFrame, hạn chế Python UDF vì chậm.
 - Không tự đổi phiên bản công cụ. Delta 3.3.2 lỗi khi ghi đè bảng trên Spark 3.5.7. Hive Metastore 4 có báo cáo lỗi với Spark 3.5.
 - Tên Docker network không có dấu `_`.
 - Job nặng chạy theo từng tháng, lỗi tháng nào chạy lại tháng đó. Docker trên máy đã kiểm tra chỉ có 7,4 GB RAM.
-- Gửi lại một tháng vào Kafka sẽ tạo dòng trùng ở bronze. Silver phải bỏ trùng được, không sửa bronze.
+- `simulator` gửi lại một đoạn sẽ tạo dòng trùng ở bronze. Silver phải bỏ trùng được, không sửa bronze.
 - Dự báo phải chia train/test theo thời gian, và so với cách đoán "giống cùng thứ tuần trước".
 - Dữ liệu giả lập dùng seed cố định để ba máy ra kết quả giống nhau.
