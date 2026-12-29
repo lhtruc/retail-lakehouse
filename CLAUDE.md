@@ -28,7 +28,7 @@ Không làm: nhập hàng, tồn kho, doanh thu, lợi nhuận (dữ liệu khô
 
 | Lớp | Công cụ | Việc |
 |---|---|---|
-| Ingestion | Kafka 3.9.2, Spark | Spark nạp dữ liệu cũ và bảng danh mục theo lô. Kafka nhận dữ liệu mới từ 2017, Spark Streaming đọc ra bronze |
+| Ingestion | Kafka 3.9.2, Spark | Spark nạp dữ liệu cũ và bảng danh mục theo lô. Kafka nhận dữ liệu mới từ 01/08/2016, Spark Streaming đọc ra bronze |
 | Storage | HDFS (Hadoop 3.5.0), Parquet | Chia file thành block, lưu trên nhiều node |
 | Metadata | Delta Lake 3.3.3, Hive Metastore 3.1.3 | Delta ghi nhật ký thay đổi của bảng. Metastore nhớ tên bảng nằm ở đường dẫn nào |
 | API | Spark 3.5.7, Trino 484 | Spark xử lý nặng. Trino trả lời SQL nhanh |
@@ -36,25 +36,29 @@ Không làm: nhập hàng, tồn kho, doanh thu, lợi nhuận (dữ liệu khô
 
 Spark standalone chia CPU và RAM của cụm cho các job: Spark Master nhận job, Spark Worker trên mỗi slave chạy executor. Không dùng YARN, vì cụm chỉ chạy Spark.
 
+**Airflow (chưa cài, gắn sau cùng)** điều phối các job batch: chạy đúng thứ tự silver → gold → dự báo → xếp ca, tự thử lại khi lỗi. Nó chỉ gọi `spark-submit`, không xử lý dữ liệu. Job đọc Kafka chạy liên tục nên không giao cho Airflow. Chỉ gắn khi các job đã chạy tay được, và phải xem lại RAM trước.
+
 ## 3. Luồng dữ liệu
 
-Tình huống: chuỗi siêu thị đưa hệ thống vào chạy từ **01/01/2017**. Dữ liệu trước đó được chuyển sang một lần, dữ liệu từ ngày đó chảy về qua Kafka.
+Tình huống: chuỗi siêu thị đưa hệ thống vào chạy từ **01/08/2016**, đến nay được hơn 1 năm. Dữ liệu trước đó được chuyển sang một lần, dữ liệu từ ngày đó chảy về qua Kafka.
 
 ```text
-Trước 2017:     CSV → HDFS (landing) → Spark batch ──────────────┐
-                                                                 ├→ Bronze → Silver → Gold → Trino → Superset
-Từ 01/01/2017:  simulator → Kafka (JSON) → Spark Streaming ──────┘                     └→ Dự báo → Số người cần → Xếp ca
+Trước 01/08/2016: CSV → HDFS (landing) → Spark batch ──────────────┐
+                                                                   ├→ Bronze → Silver → Gold → Trino → Superset
+Từ 01/08/2016:    simulator → Kafka (JSON) → Spark Streaming ──────┘                     └→ Dự báo → Số người cần → Xếp ca
 ```
 
-| Nhánh | Số dòng `sales` | Ngoài thực tế là |
-|---|---|---|
-| Batch, 2013–2016 | ~101,7 triệu | Chuyển dữ liệu từ hệ thống cũ |
-| Kafka, 01/01–15/08/2017 | ~23,8 triệu | Cửa hàng gửi báo cáo cuối ngày |
+| Nhánh | Số dòng `sales` | Số dòng `transactions` | Ngoài thực tế là |
+|---|---|---|---|
+| Batch, 01/01/2013–31/07/2016 | 86.672.216 | 63.517 | Chuyển dữ liệu từ hệ thống cũ |
+| Kafka gửi nhanh, 01/08/2016–31/07/2017 | 37.253.856 | 19.161 | Cửa hàng gửi báo cáo cuối ngày |
+| Kafka gửi chậm lúc demo, 01–15/08/2017 | 1.570.968 | 810 | Như trên |
 
+- Mốc 01/08/2016 là tham số của job batch và `simulator`.
 - Hai nhánh ghi vào cùng các bảng bronze, không chồng ngày nhau. `sales` và `transactions` đều chia theo mốc này.
-- `simulator` là chương trình Python thường, đóng vai máy ở cửa hàng nên **đứng ngoài cụm**: đọc CSV trong `raw-data/`, đổi mỗi dòng thành một tin JSON, gửi vào topic `sales` hoặc `transactions`, `key` là `store_nbr`. Có tham số tốc độ: nhanh để nạp phần lớn 2017, chậm lúc demo.
+- `simulator` là chương trình Python thường, đóng vai máy ở cửa hàng nên **đứng ngoài cụm**: đọc CSV trong `raw-data/`, đổi mỗi dòng thành một tin JSON, gửi vào topic `sales` hoặc `transactions`, `key` là `store_nbr`. Có tham số khoảng ngày và tốc độ.
 - Mỗi tin là một dòng trong báo cáo cuối ngày của cửa hàng, không phải từng lượt quét mã. Favorita không có giờ bán.
-- Không đưa CSV của 2017 lên HDFS rồi mới gửi vào Kafka, vì như vậy là đi vòng.
+- Không đưa dữ liệu từ 01/08/2016 lên HDFS rồi mới gửi vào Kafka, vì như vậy là đi vòng.
 - Bảng danh mục (`stores`, `items`, `holidays_events`, `oil`, `employees`) nhỏ và gần như không đổi, nên nạp bằng batch.
 
 | Mức | Nội dung |
@@ -152,15 +156,31 @@ Trong code, các container gọi nhau bằng tên: `hdfs://master:8020`, `kafka:
 
 ## 6. Thư mục
 
+Code chia theo chặng dữ liệu. Silver và gold: mỗi bảng một file, tên file là tên bảng. Ai làm phần nào thì tạo thư mục phần đó.
+
 ```text
-docker-compose.yml     khai báo 8 container
-docker/hadoop/         image Hadoop + Spark, cấu hình HDFS, Spark
-docker/hive/           cấu hình Metastore
-docker/trino/          kết nối Trino với bảng Delta
-docker/superset/       image Superset có driver Trino
-jobs/                  code Spark
-notebooks/             khám phá dữ liệu
+docker-compose.yml     khai báo các container
+docker/                cấu hình Hadoop + Spark, Metastore, Trino, Superset
+simulator/             đóng vai cửa hàng, đứng ngoài cụm (Người 1)
+jobs/
+  common/              dùng chung: tạo Spark, đường dẫn, mốc 01/08/2016
+  bronze/              batch.py, stream.py (Người 1)
+  silver/              sales.py, transactions.py, store_calendar.py... (Người 2)
+  gold/                visits_daily.py, sales_daily.py... (Người 3)
+  forecast/            visit_features.py, visit_forecast.py (Người 1)
+  staffing/            employees.py, staffing_need.py, shift_schedule.py (Người 2)
+dags/                  thứ tự chạy job cho Airflow, làm sau cùng (Người 1)
+tests/                 chỉ cho logic khó: lịch cửa hàng, tính số người
+notebooks/             khám phá dữ liệu, không chứa code chạy thật
 raw-data/              CSV gốc, chỉ nằm trên máy
+```
+
+Trên HDFS:
+
+```text
+/landing/favorita/                          file CSV chờ nạp
+/warehouse/bronze.db, silver.db, gold.db    bảng Delta
+/checkpoints/<tên job>/                     mỗi job streaming một thư mục
 ```
 
 ## 7. Lệnh hay dùng
@@ -178,8 +198,8 @@ raw-data/              CSV gốc, chỉ nằm trên máy
 
 | | Người 1: Ingestion + Storage | Người 2: Metadata + Xử lý | Người 3: API + Consumption |
 |---|---|---|---|
-| Phụ trách | HDFS, cụm Spark, Kafka, bronze | Delta, Metastore, silver | Trino, Superset, gold |
-| Dữ liệu | Batch 2013–2016 và bảng danh mục, `simulator`, streaming 2017 ra bronze | `sales`, `transactions`, `store_calendar`, `quarantine`, sinh bảng nhân viên | Khách và lượng bán theo ngày, khuyến mãi |
+| Phụ trách | HDFS, cụm Spark, Kafka, bronze, Airflow | Delta, Metastore, silver | Trino, Superset, gold |
+| Dữ liệu | Batch dữ liệu cũ và bảng danh mục, `simulator`, streaming ra bronze | `sales`, `transactions`, `store_calendar`, `quarantine`, sinh bảng nhân viên | Khách và lượng bán theo ngày, khuyến mãi |
 | Bài toán | Bảng đặc trưng (`visit_features`), model dự báo | Tính số người cần, xếp ca | Dashboard, hiệu quả khuyến mãi |
 | Số đo | 1, 2, 3 executor | CSV so với Delta, `OPTIMIZE` | Trino so với Spark SQL |
 | Demo | Tắt 1 slave, dữ liệu vẫn đọc được. Tắt job streaming trong lúc cửa hàng vẫn gửi, bật lại không mất dữ liệu | Xóa nhầm, đọc lại bản cũ | Spark ghi, Trino đọc ngay |
@@ -197,16 +217,17 @@ Cả ba đều phải chạy và giải thích được toàn bộ luồng.
 - [ ] Chốt tên bảng, tên cột của bronze, silver, gold
 - [ ] Mount `raw-data/`, đưa CSV lên HDFS
 - [ ] Batch: nạp 1 tháng ra bronze, đo thời gian và dung lượng
-- [ ] Batch: nạp hết 2013–2016 và các bảng danh mục
+- [ ] Batch: nạp hết đến 31/07/2016 và các bảng danh mục
 - [ ] Chỉnh cấu hình Kafka, tạo hai topic
 - [ ] Viết `simulator`, job streaming ghi bronze
-- [ ] Gửi 01/01–31/07/2017 qua Kafka
+- [ ] Gửi 01/08/2016–31/07/2017 qua Kafka
 - [ ] Sinh bảng nhân viên, bảng `hour_share`
 - [ ] Silver, gold
 - [ ] Dự báo
 - [ ] Tính số người cần, xếp ca
 - [ ] Dashboard
 - [ ] Gửi chậm 01–15/08/2017 lúc demo
+- [ ] Airflow: chạy tự động silver → gold → dự báo → xếp ca
 - [ ] Số đo kiến trúc, ba phần demo
 - [ ] Báo cáo `.docx`
 
@@ -215,6 +236,7 @@ Còn thiếu trước khi viết job: Kafka còn để mặc định (topic 1 pa
 ## 10. Quy ước
 
 - Mọi job viết bằng PySpark, không dùng Scala. Riêng `simulator` là Python thường, vì nó đóng vai hệ thống bên ngoài. Ưu tiên hàm có sẵn của DataFrame, hạn chế Python UDF vì chậm.
+- Mỗi job chạy được bằng một lệnh `spark-submit`, tháng hoặc ngày truyền qua tham số. Chạy lại không sai dữ liệu. Lỗi thì dừng hẳn, không bắt lỗi rồi chỉ in ra. Nhờ vậy gắn Airflow không phải sửa job.
 - Không tự đổi phiên bản công cụ. Delta 3.3.2 lỗi khi ghi đè bảng trên Spark 3.5.7. Hive Metastore 4 có báo cáo lỗi với Spark 3.5.
 - Tên Docker network không có dấu `_`.
 - Job nặng chạy theo từng tháng, lỗi tháng nào chạy lại tháng đó. Docker trên máy đã kiểm tra chỉ có 7,4 GB RAM.
