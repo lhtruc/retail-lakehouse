@@ -5,20 +5,20 @@ x-node: &node
 
 x-slave: &slave
   <<: *node
-  command: bash -c "hdfs --daemon start datanode; exec yarn nodemanager"
+  command: bash -c "hdfs --daemon start datanode; exec spark-class org.apache.spark.deploy.worker.Worker spark://master:7077 --cores 2 --memory 2g"
   depends_on:
     - master
 
 services:
-  # ---------- Storage + YARN + Spark ----------
-  # master = NameNode + ResourceManager, cũng là nơi chạy spark-submit
+  # ---------- Storage + Spark ----------
+  # master = NameNode + Spark Master, cũng là nơi chạy spark-submit
   master:
     <<: *node
     hostname: master
-    command: bash -c "[ -d /data/name/current ] || hdfs namenode -format -nonInteractive; hdfs --daemon start namenode; exec yarn resourcemanager"
+    command: bash -c "[ -d /data/name/current ] || hdfs namenode -format -nonInteractive; hdfs --daemon start namenode; exec spark-class org.apache.spark.deploy.master.Master --host master --port 7077 --webui-port 8080"
     ports:
       - "127.0.0.1:9870:9870" # web HDFS
-      - "127.0.0.1:8088:8088" # web YARN
+      - "127.0.0.1:8080:8080" # web Spark Master
     volumes:
       - master:/data/name
       - ./jobs:/opt/jobs
@@ -28,7 +28,7 @@ services:
       timeout: 5s
       retries: 30
 
-  # slave = DataNode + NodeManager
+  # slave = DataNode + Spark Worker
   slave1:
     <<: *slave
     hostname: slave1
@@ -112,7 +112,7 @@ services:
       && superset set-database-uri --database_name Lakehouse --uri trino://admin@trino:8080/delta
       && exec /usr/bin/run-server.sh"
     ports:
-      - "127.0.0.1:8089:8088" # 8088 đã dùng cho YARN
+      - "127.0.0.1:8089:8088"
     volumes:
       - superset:/app/superset_home
     depends_on:

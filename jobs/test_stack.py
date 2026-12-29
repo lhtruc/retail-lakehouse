@@ -1,4 +1,4 @@
-"""Kiểm tra cả luồng: Kafka -> Spark (YARN) -> Delta trên HDFS -> Hive Metastore."""
+"""Kiểm tra cả luồng: Kafka -> Spark -> Delta trên HDFS -> Hive Metastore."""
 from pyspark.sql import SparkSession, functions as F
 
 KAFKA = "kafka:9092"

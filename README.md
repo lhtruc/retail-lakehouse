@@ -6,13 +6,13 @@ Data Lakehouse cho chuỗi bán lẻ: dự báo lượng khách và xếp ca nh�
 
 | Lớp | Công cụ | Phiên bản |
 |---|---|---|
-| Ingestion | Kafka (lượt khách) | 3.9.2 |
-| Ingestion | Spark batch (các file CSV Favorita) | 3.5.7, Scala 2.12, Java 17 |
+| Ingestion | Kafka (`sales`, `transactions`) | 3.9.2 |
+| Ingestion | Spark (đọc Kafka, nạp bảng danh mục) | 3.5.7, Scala 2.12, Java 17 |
 | Storage | HDFS, file Parquet | Hadoop 3.5.0 |
 | Metadata | Delta Lake (transaction log) | 3.3.3 |
 | Metadata | Hive Metastore (tên bảng -> đường dẫn) | 3.1.3 |
-| API | Spark (chạy trên YARN), Trino | 3.5.7, 484 |
-| Quản lý tài nguyên | YARN | Hadoop 3.5.0 |
+| API | Spark, Trino | 3.5.7, 484 |
+| Quản lý tài nguyên | Spark standalone (Master, Worker) | 3.5.7 |
 | Consumption | Superset, dự báo, xếp ca | 6.0.0 |
 
 Tất cả chạy bằng Docker.
@@ -23,7 +23,7 @@ Nguồn: [Corporación Favorita Grocery Sales Forecasting](https://www.kaggle.co
 
 ```text
 raw-data/
-  sales.csv            doanh số từng món, từng cửa hàng, từng ngày (~125 triệu dòng, ~5 GB)
+  sales.csv            số lượng bán từng món, từng cửa hàng, từng ngày (~125 triệu dòng, ~5 GB)
   transactions.csv     số hóa đơn mỗi ngày của từng cửa hàng
   stores.csv           thành phố, loại cửa hàng
   items.csv            nhóm hàng
@@ -31,14 +31,21 @@ raw-data/
   oil.csv              giá dầu
 ```
 
-`test.csv` và `sample_submission.csv` chỉ dùng để nộp bài Kaggle, project không cần.
+`test.csv` và `sample_submission.csv` chỉ dùng để nộp bài Kaggle, project không cần. Không đưa `raw-data/` lên GitHub.
 
-Phần giả lập, vì không có dữ liệu thật công khai:
+Lượng bán và số hóa đơn theo ngày là dữ liệu thật. Phần giả định, vì Favorita không có:
 
-- Số khách theo giờ: chia số hóa đơn thật trong ngày ra từng giờ.
-- Nhân viên: vai trò, giờ làm tối đa, lương giờ.
+- Tỷ lệ khách từng giờ trong ngày.
+- Nhân viên: thông tin cá nhân, vai trò, năng suất, lương giờ.
 
-Không đưa `raw-data/` lên GitHub.
+## Luồng dữ liệu
+
+```text
+sales.csv, transactions.csv → Kafka → Spark → Bronze → Silver → Gold → Trino → Superset
+                                                                  └→ Dự báo → Số người cần → Xếp ca
+```
+
+Các bảng nhỏ (cửa hàng, món hàng, ngày lễ, giá dầu, nhân viên) được Spark đọc thẳng từ file. Thiết kế chi tiết và phân công nằm trong [CLAUDE.md](CLAUDE.md).
 
 ## Chạy
 
@@ -61,7 +68,7 @@ docker compose exec trino trino --execute "SELECT count(*) FROM delta.test.luot_
 | Trang | Địa chỉ |
 |---|---|
 | HDFS | http://localhost:9870 |
-| YARN | http://localhost:8088 |
+| Spark Master | http://localhost:8080 |
 | Trino (tên đăng nhập bất kỳ) | http://localhost:8081 |
 | Superset (`admin` / `admin`) | http://localhost:8089 |
 
@@ -77,5 +84,5 @@ docker compose exec trino trino --execute "SELECT count(*) FROM delta.test.luot_
 - Không dùng Delta 3.3.2: lỗi khi ghi đè bảng trên Spark 3.5.7.
 - Không dùng Hive Metastore 4 với Spark 3.5: có báo cáo lỗi `Invalid method name: get_table`.
 - Tên Docker network không có dấu `_`: tránh lỗi hostname ở Hive client.
-- Spark trên YARN: driver và NodeManager phải cùng phiên bản Python, nên dùng chung một image.
-- Cả stack đã chạy thử cùng nhau trên Linux bằng `jobs/test_stack.py`.
+- Spark: driver và Worker phải cùng phiên bản Python, nên dùng chung một image.
+- Cả stack đã chạy thử cùng nhau trên Linux và Windows bằng `jobs/test_stack.py`.
