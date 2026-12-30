@@ -1,2 +1,6 @@
 # Dữ liệu gốc, chỉ nằm trên máy
 /raw-data/
+
+# Python cache
+__pycache__/
+*.py[cod]
