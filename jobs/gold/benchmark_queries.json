@@ -1,0 +1,26 @@
+[
+  {
+    "id": "Q1",
+    "name": "Daily traffic grouped by store",
+    "table": "gold.visits_daily",
+    "sql": "SELECT store_nbr, SUM(visits) AS receipts, COUNT(visits) AS observed_days FROM {prefix}gold.visits_daily WHERE month = '{month}' GROUP BY store_nbr ORDER BY store_nbr"
+  },
+  {
+    "id": "Q2",
+    "name": "Sales and returns grouped by family",
+    "table": "gold.sales_daily",
+    "sql": "SELECT family, SUM(gross_units) AS gross_units, SUM(returned_units) AS returned_units, SUM(net_units) AS net_units FROM {prefix}gold.sales_daily WHERE month = '{month}' GROUP BY family ORDER BY family"
+  },
+  {
+    "id": "Q3",
+    "name": "Promotion comparison by family",
+    "table": "gold.promo_effect",
+    "sql": "SELECT family, COUNT(promo_uplift_pct) AS comparable_pairs, SUM(promo_observations) AS promo_obs, SUM(nonpromo_observations) AS nonpromo_obs, AVG(promo_uplift_pct) AS avg_pair_uplift_pct FROM {prefix}gold.promo_effect WHERE month = '{month}' GROUP BY family ORDER BY family"
+  },
+  {
+    "id": "Q4",
+    "name": "Detailed Silver sales grouped by store",
+    "table": "silver.sales",
+    "sql": "SELECT store_nbr, COUNT(*) AS source_rows, SUM(unit_sales) AS net_units FROM {prefix}silver.sales WHERE month = '{month}' GROUP BY store_nbr ORDER BY store_nbr"
+  }
+]
