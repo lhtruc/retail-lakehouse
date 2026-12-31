@@ -1,0 +1,24 @@
+{
+  "month": "2016-07",
+  "measured_repetitions": 5,
+  "spark_startup_seconds_excluded": 1.3109069700003602,
+  "spark_version": "3.5.7",
+  "spark_cores_max": "2",
+  "spark_executor_memory": "768m",
+  "spark_shuffle_partitions": "96",
+  "trino": "http://trino:8080",
+  "trino_memory_limit": "2g (compose configuration)",
+  "timing": "Full fetch to the same Python Spark driver; first observed run plus alternating engine order for measured runs; no artificial cache flush.",
+  "delta_versions_before": {
+    "gold.visits_daily": 1,
+    "gold.sales_daily": 1,
+    "gold.promo_effect": 1,
+    "silver.sales": 0
+  },
+  "delta_versions_after": {
+    "gold.visits_daily": 1,
+    "gold.sales_daily": 1,
+    "gold.promo_effect": 1,
+    "silver.sales": 0
+  }
+}

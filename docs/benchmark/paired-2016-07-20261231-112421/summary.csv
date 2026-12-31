@@ -1,0 +1,5 @@
+﻿query_id,query,rows,spark_median_seconds,trino_median_seconds,spark_over_trino,results_match
+Q1,Daily traffic grouped by store,53,1.025958,0.219094,4.6827,True
+Q2,Sales and returns grouped by family,32,0.826089,0.081525,10.133,True
+Q3,Promotion comparison by family,32,0.731238,0.086064,8.4964,True
+Q4,Detailed Silver sales grouped by store,53,0.892695,0.107042,8.3397,True
