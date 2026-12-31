@@ -2,6 +2,10 @@
 FROM apache/hadoop:3.5.0
 USER root
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3-numpy python3-setuptools \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=apache/spark:3.5.7-scala2.12-java17-python3-ubuntu /opt/spark /opt/spark
 ENV SPARK_HOME=/opt/spark PATH="/opt/spark/bin:${PATH}"
 

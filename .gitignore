@@ -1,2 +1,13 @@
 # Dữ liệu gốc, chỉ nằm trên máy
 /raw-data/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local Gold report and experimental outputs (do not publish)
+/docs/benchmark/
+/docs/gold_report_vi.md
+/docs/gold_step_by_step.md
+/docs/gold_visibility_verified.json
+/docs/superset/README.md
