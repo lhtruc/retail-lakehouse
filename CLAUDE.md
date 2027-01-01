@@ -218,10 +218,10 @@ Cả ba đều phải chạy và giải thích được toàn bộ luồng.
 - [ ] Chốt tên bảng, tên cột của bronze, silver, gold
 - [x] Mount `raw-data/`, chỉnh cấu hình Kafka
 - [x] Batch: `stores`, `items`, `holidays_events`, `oil`, `transactions`
-- [ ] Batch: `sales` đến 31/07/2016, đo thời gian và dung lượng
-- [ ] Tạo hai topic Kafka
-- [ ] Viết `simulator`, job streaming ghi bronze
-- [ ] Gửi 01/08/2016–31/07/2017 qua Kafka
+- [x] Batch: `sales` đến 31/07/2016, đo thời gian và dung lượng
+- [x] Tạo hai topic Kafka
+- [x] Viết `simulator`, job streaming ghi bronze
+- [x] Gửi 01/08/2016–31/07/2017 qua Kafka
 - [ ] Sinh bảng nhân viên, bảng `hour_share`
 - [ ] Silver, gold
 - [ ] Dự báo

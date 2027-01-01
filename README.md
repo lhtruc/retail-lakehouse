@@ -59,7 +59,7 @@ Code chia theo chặng dữ liệu. Silver và gold: mỗi bảng một file, t�
 
 ```text
 docker/       cấu hình các container
-simulator/    giả lập cửa hàng gửi dữ liệu vào Kafka (chưa có)
+simulator/    giả lập cửa hàng gửi dữ liệu vào Kafka
 jobs/         job Spark: bronze/, silver/, gold/, forecast/, staffing/
 dags/         thứ tự chạy job cho Airflow (chưa có)
 notebooks/    khám phá dữ liệu, không chứa code chạy thật
@@ -87,7 +87,7 @@ docker compose exec master spark-submit /opt/jobs/test_stack.py
 docker compose exec trino trino --execute "SELECT count(*) FROM delta.test.luot_khach"
 ```
 
-## Nạp dữ liệu vào bronze
+## Nạp dữ liệu cũ vào bronze (batch)
 
 Làm sau khi đã đặt các file CSV vào `raw-data/` theo mục Dữ liệu. Vào container `master`:
 
@@ -122,7 +122,45 @@ transactions 63517
 
 Không hiện số nào thì bỏ `2>/dev/null` rồi chạy lại để xem lỗi. Gõ `exit` để thoát container.
 
-Đọc bảng bằng Spark với tên `bronze.stores`, bằng Trino hoặc Superset với tên `delta.bronze.stores`. Mọi cột đều là chữ, ép kiểu ở silver. Bảng `sales` và nhánh Kafka sẽ bổ sung sau.
+Đọc bảng bằng Spark với tên `bronze.stores`, bằng Trino hoặc Superset với tên `delta.bronze.stores`. Mọi cột đều là chữ, ép kiểu ở silver.
+
+Bảng `sales` nạp riêng vì lớn, mất khoảng 5 phút. Cũng gõ trong `master`:
+
+```bash
+awk -F, 'NR==1 || $2 < "2016-08-01"' /opt/raw-data/sales.csv | hdfs dfs -D dfs.replication=1 -put -f - /landing/favorita/sales.csv
+spark-submit /opt/jobs/bronze/batch.py sales 2>/dev/null
+```
+
+Phải ra `sales 86672216`. File CSV chỉ lưu 1 bản trên HDFS cho đỡ tốn ổ đĩa, vì bản gốc vẫn còn trong `raw-data/`.
+
+## Nạp dữ liệu từ 01/08/2016 qua Kafka (streaming)
+
+Làm sau phần batch. Tạo hai topic, gõ **ngoài container**, bằng PowerShell:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --topic sales --partitions 3
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --topic transactions --partitions 3
+```
+
+`simulator` gửi dữ liệu vào Kafka. **Mỗi lệnh chỉ chạy một lần**, gửi lại sẽ tạo dòng trùng ở bronze:
+
+```bash
+docker compose run --rm simulator --topic transactions --start 2016-08-01 --end 2017-07-31
+docker compose run --rm simulator --topic sales --start 2016-08-01 --end 2017-07-31
+```
+
+Dừng ở 31/07/2017, vì 01–15/08/2017 để dành lúc demo. Xem topic ở http://localhost:8090: `transactions` có 19.161 tin, `sales` có 37.253.856 tin.
+
+Đọc Kafka ghi vào bronze, gõ trong `master`:
+
+```bash
+spark-submit /opt/jobs/bronze/stream.py transactions 2>/dev/null
+spark-submit /opt/jobs/bronze/stream.py sales 2>/dev/null
+```
+
+Phải ra `transactions 82678` và `sales 123926072`. Job đọc hết tin rồi tự dừng. Bị ngắt giữa chừng thì chạy lại đúng lệnh đó, nó làm tiếp từ chỗ dở. Không xóa `/checkpoints` hay topic.
+
+Nạp streaming xong thì không cần chạy lại batch.
 
 ## Địa chỉ và lệnh hay dùng
 
@@ -131,6 +169,7 @@ Không hiện số nào thì bỏ `2>/dev/null` rồi chạy lại để xem l�
 | HDFS | http://localhost:9870 |
 | Spark Master | http://localhost:8080 |
 | Trino (tên đăng nhập bất kỳ) | http://localhost:8081 |
+| Giao diện Kafka | http://localhost:8090 |
 | Superset (`admin` / `admin`) | http://localhost:8089 |
 
 | Lệnh | Tác dụng |
