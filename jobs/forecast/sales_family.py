@@ -56,7 +56,13 @@ def main() -> None:
         description="Train lightweight Store x Family x Date GBT forecast and write gold.sales_forecast"
     )
     parser.add_argument("--horizon", type=int, default=7, help="Forecast horizon in days (default: 7)")
-    parser.add_argument("--test-days", type=int, default=7, help="Held-out evaluation days (default: 7)")
+    parser.add_argument("--test-days", type=int, default=28, help="Held-out evaluation days (default: 28)")
+    parser.add_argument(
+        "--train-days",
+        type=int,
+        default=0,
+        help="Training lookback window in days before test_start (0 = full history)",
+    )
     parser.add_argument("--max-iter", type=int, default=25, help="GBTRegressor maxIter (default: 25)")
     parser.add_argument("--max-depth", type=int, default=5, help="GBTRegressor maxDepth (default: 5)")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
@@ -82,18 +88,26 @@ def main() -> None:
     assert max_date is not None, "silver.sales is empty; run jobs/silver/sales.py first."
 
     test_start = max_date - datetime.timedelta(days=args.test_days - 1)
+    train_start = (
+        test_start - datetime.timedelta(days=args.train_days)
+        if args.train_days > 0
+        else None
+    )
     forecast_start = max_date + datetime.timedelta(days=1)
     forecast_end = max_date + datetime.timedelta(days=args.horizon)
     active_since = max_date - datetime.timedelta(days=14)
 
     test_start_str = test_start.isoformat()
+    train_start_str = train_start.isoformat() if train_start else None
     max_date_str = max_date.isoformat()
     forecast_start_str = forecast_start.isoformat()
     forecast_end_str = forecast_end.isoformat()
     active_since_str = active_since.isoformat()
 
+    train_window_label = f"{train_start_str}..{(test_start - datetime.timedelta(days=1)).isoformat()}" if train_start_str else f"FULL..{(test_start - datetime.timedelta(days=1)).isoformat()}"
     print(
-        f"[CONFIG] max_date={max_date_str} | test={test_start_str}..{max_date_str} "
+        f"[CONFIG] max_date={max_date_str} | train={train_window_label} (train_days={args.train_days}) "
+        f"| test={test_start_str}..{max_date_str} "
         f"| forecast={forecast_start_str}..{forecast_end_str} "
         f"| maxIter={args.max_iter} | maxDepth={args.max_depth} | seed={args.seed}"
     )
@@ -149,9 +163,11 @@ def main() -> None:
     )
 
     # Mean strictly computed on train period to avoid test leakage
+    mean_src = hist.filter(F.col("date") < F.lit(test_start_str))
+    if train_start_str:
+        mean_src = mean_src.filter(F.col("date") >= F.lit(train_start_str))
     sf_train_mean = (
-        hist.filter(F.col("date") < F.lit(test_start_str))
-        .groupBy("store_nbr", "family")
+        mean_src.groupBy("store_nbr", "family")
         .agg(F.avg("daily_units").alias("sf_train_mean"))
     )
 
@@ -208,19 +224,17 @@ def main() -> None:
         .withColumn("log_lag_14", F.log1p(F.greatest(F.lit(0.0), F.col("lag_14_filled"))))
         .withColumn("log_roll7_lag7", F.log1p(F.greatest(F.lit(0.0), F.col("roll7_filled"))))
         .withColumn("label", F.log1p(F.greatest(F.lit(0.0), F.col("daily_units"))))
-        .cache()
     )
 
     # 4. Time-based train / test split (never inside Silver!)
-    train_df = (
-        features_raw.filter(
-            (F.col("date") < F.lit(test_start_str))
-            & F.col("raw_lag_7").isNotNull()
-            & F.col("daily_units").isNotNull()
-        )
-        .repartition(12)
-        .cache()
+    train_filter = (
+        (F.col("date") < F.lit(test_start_str))
+        & F.col("raw_lag_7").isNotNull()
+        & F.col("daily_units").isNotNull()
     )
+    if train_start_str:
+        train_filter = train_filter & (F.col("date") >= F.lit(train_start_str))
+    train_df = features_raw.filter(train_filter).repartition(24).cache()
     test_df = (
         features_raw.filter(
             (F.col("date") >= F.lit(test_start_str))
@@ -241,6 +255,7 @@ def main() -> None:
     train_rows = train_df.count()
     test_rows = test_df.count()
     forecast_input_rows = forecast_in.count()
+    hist.unpersist()
     print(f"[SPLIT] train_rows={train_rows} | test_rows={test_rows} | forecast_rows={forecast_input_rows}")
     assert train_rows > 0 and test_rows > 0, "Insufficient train/test rows for modeling."
 

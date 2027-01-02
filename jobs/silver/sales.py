@@ -9,16 +9,7 @@ from common.spark_utils import get_spark, verify_reconciliation, write_quarantin
 
 
 def process_month(spark, month: str, stores_df, items_df) -> None:
-    raw = (
-        spark.table("bronze.sales")
-        .filter(F.col("month") == month)
-        .cache()
-    )
-    bronze_cnt = raw.count()
-    if bronze_cnt == 0:
-        print(f"[SKIP] bronze.sales has 0 rows for month={month}")
-        raw.unpersist()
-        return
+    raw = spark.table("bronze.sales").filter(F.col("month") == month)
 
     raw_promo = F.lower(F.trim(F.col("onpromotion")))
     parsed = raw.select(
@@ -35,7 +26,6 @@ def process_month(spark, month: str, stores_df, items_df) -> None:
         .alias("onpromotion"),
         F.col("month").alias("month"),
         F.col("ingested_at"),
-        F.to_json(F.struct(*[F.col(c) for c in raw.columns])).alias("raw_record"),
     )
 
     checked = (
@@ -55,16 +45,28 @@ def process_month(spark, month: str, stores_df, items_df) -> None:
     )
     flagged = (
         checked.withColumn("reason", reason_expr)
-        .drop("_valid_store_nbr", "_valid_item_nbr", "_raw_promo")
+        .drop("_valid_store_nbr", "_valid_item_nbr")
         .cache()
     )
 
-    bad_df = flagged.filter(F.col("reason").isNotNull())
-    valid_df = flagged.filter(F.col("reason").isNull())
+    bronze_cnt = flagged.count()
+    if bronze_cnt == 0:
+        print(f"[SKIP] bronze.sales has 0 rows for month={month}")
+        flagged.unpersist(blocking=True)
+        return
+
+    bad_df = (
+        flagged.filter(F.col("reason").isNotNull())
+        .withColumn(
+            "raw_record",
+            F.to_json(F.struct("id", "date", "store_nbr", "item_nbr", "unit_sales", "_raw_promo", "month")),
+        )
+    )
     quarantine_cnt = write_quarantine(spark, f"sales:{month}", bad_df)
 
-    w_dedup = Window.partitionBy("id").orderBy(F.col("ingested_at").desc_nulls_last())
+    valid_df = flagged.filter(F.col("reason").isNull())
     valid_cnt = valid_df.count()
+    w_dedup = Window.partitionBy("id").orderBy(F.col("ingested_at").desc_nulls_last())
     clean_df = (
         valid_df.withColumn("_rn", F.row_number().over(w_dedup))
         .filter(F.col("_rn") == 1)
@@ -81,6 +83,7 @@ def process_month(spark, month: str, stores_df, items_df) -> None:
         .cache()
     )
     silver_cnt = clean_df.count()
+    flagged.unpersist(blocking=True)
     dedup_cnt = valid_cnt - silver_cnt
 
     verify_reconciliation(f"sales:{month}", bronze_cnt, silver_cnt, quarantine_cnt, dedup_cnt)
@@ -109,14 +112,13 @@ def process_month(spark, month: str, stores_df, items_df) -> None:
     returns_cnt = clean_df.filter(F.col("is_return")).count()
     print(f"[DONE] silver.sales month={month} ({mode_used}): rows={silver_cnt}, returns={returns_cnt}")
 
-    clean_df.unpersist()
-    flagged.unpersist()
-    raw.unpersist()
+    clean_df.unpersist(blocking=True)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Clean bronze.sales into silver.sales month-by-month")
     parser.add_argument("--month", help="Optional YYYY-MM partition to process", default=None)
+    parser.add_argument("--start-month", help="Optional resume from YYYY-MM inclusive", default=None)
     args = parser.parse_args()
 
     spark = get_spark("silver-sales")
@@ -130,6 +132,8 @@ def main() -> None:
             row["month"]
             for row in spark.table("bronze.sales").select("month").distinct().orderBy("month").collect()
         ]
+        if args.start_month:
+            months = [m for m in months if m >= args.start_month]
 
     print(f"[INFO] Processing {len(months)} month partition(s): {months}")
     for m in months:
