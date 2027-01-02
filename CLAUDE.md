@@ -176,7 +176,8 @@ jobs/
   bronze/              batch.py, stream.py (Người 1)
   silver/              sales.py, transactions.py, store_calendar.py... (Người 2)
   gold/                visits_daily.py, sales_daily.py... (Người 3)
-  forecast/            visit_features.py, visit_forecast.py (Người 1)
+  forecast/visits/     visit_features.py, visit_forecast.py (Người 1)
+  forecast/            sales_family.py (Người 2)
   staffing/            employees.py, staffing_need.py, shift_schedule.py (Người 2)
 dags/                  thứ tự chạy job cho Airflow, làm sau cùng (Người 1)
 tests/                 chỉ cho logic khó: lịch cửa hàng, tính số người
@@ -203,6 +204,16 @@ Trên HDFS:
 | `docker compose logs --tail 50 trino` | Xem log của một container |
 | `docker compose stop` / `start` | Nghỉ / làm tiếp, giữ dữ liệu |
 | `docker compose down -v` | **Xóa toàn bộ dữ liệu HDFS**, chỉ dùng khi muốn làm lại từ đầu |
+
+### Chạy Spark trên Docker ít RAM
+
+Lệnh đầy đủ nằm trong README. Rút ra từ lần chạy đủ 55 tháng với Docker 7,6 GB:
+
+- Tắt Trino khi chạy silver, gold: `docker compose stop trino`. Chạy cùng lúc thì Trino bị tắt vì hết RAM.
+- `silver/sales.py` nên thêm `--conf spark.sql.optimizer.windowGroupLimitThreshold=-1`. Tối ưu này bắt một executor sắp xếp cả tháng dữ liệu trước khi chia ra các máy, từng làm hết bộ nhớ ở tháng 2014-09 (bản `sales.py` trước ngày 02/01/2027).
+- Gold dùng 2 executor × 2 core × 1 GB, `spark.sql.shuffle.partitions=6`. Mặc định 200 phần là quá nhiều cho dữ liệu một tháng.
+- Số executor không phải số worker: một worker chạy được nhiều executor nếu đủ core và RAM. Ở đây RAM mới là thứ thiếu, không phải CPU.
+- Nhiều tháng chạy chung một Spark session nhanh hơn nhiều so với mỗi tháng một lệnh, nhưng khoảng 20 tháng nên mở session mới, vì RAM tăng dần.
 
 ## 8. Phân công
 
@@ -232,8 +243,10 @@ Cả ba đều phải chạy và giải thích được toàn bộ luồng.
 - [x] Viết `simulator`, job streaming ghi bronze
 - [x] Gửi 01/08/2016–31/07/2017 qua Kafka
 - [ ] Sinh bảng nhân viên, bảng `hour_share`
-- [ ] Silver, gold
-- [ ] Dự báo
+- [x] Silver: đủ 55 tháng, `sales` 123.926.072 dòng khớp bronze (còn `employees`)
+- [x] Gold: `visits_daily`, `sales_daily`, `promo_effect` đủ 55 tháng, khớp silver
+- [x] Dự báo số khách: WAPE 4,00%, cách "giống tuần trước" là 5,59%
+- [ ] Dự báo lượng bán theo `family`
 - [ ] Tính số người cần, xếp ca
 - [ ] Dashboard
 - [ ] Gửi chậm 01–15/08/2017 lúc demo
@@ -241,7 +254,7 @@ Cả ba đều phải chạy và giải thích được toàn bộ luồng.
 - [ ] Số đo kiến trúc, ba phần demo
 - [ ] Báo cáo `.docx`
 
-Còn thiếu: image Spark chưa có `numpy` và `pandas` (`pyspark.ml` cần `numpy`), cần cho phần dự báo.
+Image Spark đã có `numpy` (`pyspark.ml` cần), chưa có `pandas`.
 
 ## 10. Quy ước
 
@@ -249,7 +262,7 @@ Còn thiếu: image Spark chưa có `numpy` và `pandas` (`pyspark.ml` cần `nu
 - Mỗi job chạy được bằng một lệnh `spark-submit`, tháng hoặc ngày truyền qua tham số. Chạy lại không sai dữ liệu. Lỗi thì dừng hẳn, không bắt lỗi rồi chỉ in ra. Nhờ vậy gắn Airflow không phải sửa job.
 - Không tự đổi phiên bản công cụ. Delta 3.3.2 lỗi khi ghi đè bảng trên Spark 3.5.7. Hive Metastore 4 có báo cáo lỗi với Spark 3.5.
 - Tên Docker network không có dấu `_`.
-- Job nặng chạy theo từng tháng, lỗi tháng nào chạy lại tháng đó. Docker trên máy đã kiểm tra chỉ có 7,4 GB RAM.
+- Job nặng chạy theo từng tháng, lỗi tháng nào chạy lại tháng đó. Docker trên máy đã kiểm tra chỉ có 7,4 GB RAM, mặc định bằng nửa RAM máy. Muốn tăng thì đặt `memory` trong `.wslconfig`.
 - `simulator` gửi lại một đoạn sẽ tạo dòng trùng ở bronze. Silver phải bỏ trùng được, không sửa bronze.
 - Dự báo phải chia train/test theo thời gian, và so với cách đoán "giống cùng thứ tuần trước".
 - Dữ liệu giả lập dùng seed cố định để ba máy ra kết quả giống nhau.

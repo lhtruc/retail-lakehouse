@@ -162,6 +162,59 @@ Phải ra `transactions 82678` và `sales 123926072`. Job đọc hết tin rồi
 
 Nạp streaming xong thì không cần chạy lại batch.
 
+## Làm sạch ra silver
+
+Từ bước này trở đi Spark cần nhiều RAM, nên tắt Trino trước. Chạy xong gold thì bật lại bằng `docker compose start trino`.
+
+```bash
+docker compose stop trino
+docker compose exec master bash
+```
+
+Các lệnh dưới đây gõ **trong container**. Năm bảng nhỏ, chạy đúng thứ tự:
+
+```bash
+for t in stores items oil store_calendar transactions; do
+  spark-submit /opt/jobs/silver/$t.py 2>/dev/null || break
+done
+```
+
+Bảng `sales`, đủ 55 tháng, mất hơn 1 giờ:
+
+```bash
+spark-submit --conf spark.sql.optimizer.windowGroupLimitThreshold=-1 /opt/jobs/silver/sales.py 2>/dev/null
+```
+
+Dòng cuối phải ra `123926072`. `--conf` tránh lỗi hết bộ nhớ, đã gặp ở tháng 2014-09 với bản `sales.py` trước ngày 02/01/2027.
+
+Bị ngắt giữa chừng thì chạy tiếp từ tháng còn thiếu, thêm ví dụ `--start-month 2014-10` vào sau `sales.py`. Chỉ chạy một tháng thì dùng `--month 2014-10`. Không chạy lại từ đầu, vì sẽ gộp mất 200 file nhỏ của tháng 2013-01 dùng cho demo `OPTIMIZE`.
+
+## Tổng hợp ra gold
+
+Cũng gõ trong `master`, mỗi tháng chạy 3 job:
+
+```bash
+conf="--conf spark.cores.max=4 --conf spark.executor.cores=2 --conf spark.sql.shuffle.partitions=6"
+for m in 2017-06 2017-07; do
+  for job in visits_daily sales_daily promo_effect; do
+    spark-submit $conf /opt/jobs/gold/$job.py --month $m 2>/dev/null || break 2
+  done
+done
+```
+
+Mỗi tháng mất khoảng 4 phút, phần lớn là thời gian bật Spark. Tháng nào chạy rồi thì chạy lại cũng không trùng dòng.
+
+Cấu hình trên dùng 2 executor, mỗi cái 2 core và 1 GB RAM. Đừng tăng RAM executor lên 1,5 GB: chạy ngắn thì nhanh hơn, nhưng chạy lâu thì Docker 7,6 GB hết bộ nhớ.
+
+## Dự báo số khách
+
+```bash
+spark-submit /opt/jobs/forecast/visits/visit_features.py --today 2017-07-31
+spark-submit /opt/jobs/forecast/visits/visit_forecast.py --today 2017-07-31
+```
+
+Chi tiết và độ chính xác nằm trong [jobs/forecast/visits/README.md](jobs/forecast/visits/README.md).
+
 ## Địa chỉ và lệnh hay dùng
 
 | Trang | Địa chỉ |
