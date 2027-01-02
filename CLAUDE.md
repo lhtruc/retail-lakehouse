@@ -54,6 +54,15 @@ Từ 01/08/2016:    simulator → Kafka (JSON) → Spark Streaming ────�
 | Kafka gửi nhanh, 01/08/2016–31/07/2017 | 37.253.856 | 19.161 | Cửa hàng gửi báo cáo cuối ngày |
 | Kafka gửi chậm lúc demo, 01–15/08/2017 | 1.570.968 | 810 | Như trên |
 
+**Mốc thời gian đã chốt: coi như hôm nay là 31/07/2017.**
+
+| Từ ngày | Đến ngày | Làm gì |
+|---|---|---|
+| 01/01/2013 | 31/07/2017 | Dữ liệu chính: nạp, làm sạch, gold, dashboard, model, đo đạc. Bronze phải có `sales` 123.926.072 dòng, `transactions` 82.678 dòng |
+| 01/08/2017 | 07/08/2017 | Dự báo và xếp ca trước demo |
+| 01/08/2017 | 15/08/2017 | Chỉ gửi qua Kafka lúc demo, **không nạp trước**. Nạp xong thì so dự báo 01–07/08 với số thật |
+| 16/08/2017 | 22/08/2017 | Dự báo thêm sau demo, không có số thật để so |
+
 - Mốc 01/08/2016 là tham số của job batch và `simulator`.
 - Hai nhánh ghi vào cùng các bảng bronze, không chồng ngày nhau. `sales` và `transactions` đều chia theo mốc này.
 - `simulator` là chương trình Python thường, đóng vai máy ở cửa hàng nên **đứng ngoài cụm**: đọc CSV trong `raw-data/`, đổi mỗi dòng thành một tin JSON, gửi vào topic `sales` hoặc `transactions`, `key` là `store_nbr`. Có tham số khoảng ngày và tốc độ.
@@ -109,7 +118,7 @@ Nguồn chính: [Corporación Favorita Grocery Sales Forecasting](https://www.ka
 
 `test.csv` và `sample_submission.csv` không dùng. Không đưa `raw-data/` lên GitHub.
 
-Dự báo 16–22/08/2017. Độ chính xác đo trên các ngày trước đó, vì dữ liệu dừng ở 15/08.
+Model dự báo số khách: học trên 01/01/2013–03/07/2017, kiểm tra trên 04–31/07/2017 (4 tuần), rồi học lại trên toàn bộ trước khi dự báo 01–07/08/2017. Giữ lại dự báo cũ để so với số thật sau demo. Không dùng giá dầu của ngày cần dự báo, vì lúc đó chưa biết.
 
 ### Đặc điểm cần nhớ
 
